@@ -1,0 +1,8 @@
+# build outputs (made again by firmware/build.ps1)
+*.elf
+*.hex
+*.o
+# Python leftovers
+__pycache__/
+*.pyc
+.venv/

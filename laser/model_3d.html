@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Smart Home Model 3D</title>
+<style>
+:root{--bg-neutral:#efe9df;--surface-2:#fff;--border:rgba(0,0,0,.18);--text-primary:#222;--text-secondary:#666}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--bg-neutral:#2a2a28;--surface-2:#333;--border:rgba(255,255,255,.2);--text-primary:#eee;--text-secondary:#aaa}}
+:root[data-theme="dark"]{--bg-neutral:#2a2a28;--surface-2:#333;--border:rgba(255,255,255,.2);--text-primary:#eee;--text-secondary:#aaa}
+body{margin:0;padding:16px;font-family:system-ui,Arial,sans-serif;background:var(--surface-2);color:var(--text-primary)}
+button{font:inherit;font-size:14px;padding:6px 12px;border-radius:8px;border:1px solid var(--border);background:transparent;color:var(--text-primary);cursor:pointer}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+#wrap{height:calc(100vh - 130px)!important;min-height:420px}
+</style>
+</head>
+<body>
+<h2 class="sr-only">Interactive 3D model of the smart home on an 80 by 50 cm wooden board: a large house with kitchen, bathroom, corridor and living room, a garden with drip irrigation and lamp posts, and the front control console.</h2>
+<div style="display:flex;gap:8px;flex-wrap:wrap;margin:0 0 10px">
+<button id="bGas">Gas leak</button>
+<button id="bLeak">Water leak</button>
+<button id="bIrr">Dry soil, irrigate</button>
+<button id="bMotion">Corridor motion</button>
+<button id="bAway">Away mode</button>
+<button id="bNight">Night</button>
+<button id="bX">X-ray base</button>
+<button id="bRoof">Show roof</button>
+<button id="bLabels">Hide labels</button>
+</div>
+<div id="wrap" style="position:relative;height:520px;border-radius:12px;background:var(--bg-neutral);overflow:hidden">
+<canvas id="cv" style="display:block;width:100%;height:100%"></canvas>
+<div id="labels" style="position:absolute;inset:0;pointer-events:none"></div>
+</div>
+<p style="font-size:13px;color:var(--text-secondary);margin:8px 0 0">Drag to rotate, scroll to zoom, right-drag to pan. X-ray shows the wires running under the board. Away mode, then corridor motion, sets off the intruder alarm.</p>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+const wrap=document.getElementById('wrap'),cv=document.getElementById('cv'),LB=document.getElementById('labels');
+const R=new THREE.WebGLRenderer({canvas:cv,antialias:true,alpha:true});R.setPixelRatio(Math.min(devicePixelRatio,2));
+const S=new THREE.Scene(),C=new THREE.PerspectiveCamera(35,1,1,8000);C.position.set(480,860,1220);
+const O=new THREE.OrbitControls(C,cv);O.target.set(0,60,20);O.enableDamping=true;O.update();
+const amb=new THREE.AmbientLight(0xffffff,.7);S.add(amb);const sun=new THREE.DirectionalLight(0xffffff,.7);sun.position.set(400,1000,700);S.add(sun);
+const P=(x,y,z)=>new THREE.Vector3(x-400,z,250-y);
+const MDF=0xc8a27a,WOOD=0xe2c79b,EDGE=new THREE.LineBasicMaterial({color:0x7a5a3a});const MC={};
+const mat=(c,o=1)=>{const k=c+'|'+o;return MC[k]||(MC[k]=new THREE.MeshLambertMaterial({color:c,transparent:o<1,opacity:o}))};
+function bx(x0,y0,z0,x1,y1,z1,c,o=1,par=S,edge=(o===1)){const g=new THREE.BoxGeometry(Math.abs(x1-x0),Math.abs(z1-z0),Math.abs(y1-y0));const m=new THREE.Mesh(g,typeof c==='object'?c:mat(c,o));m.position.copy(P((x0+x1)/2,(y0+y1)/2,(z0+z1)/2));if(edge)m.add(new THREE.LineSegments(new THREE.EdgesGeometry(g),EDGE));par.add(m);return m}
+function cyl(x,y,z0,h,r,c,par=S){const m=new THREE.Mesh(new THREE.CylinderGeometry(r,r,h,24),typeof c==='object'?c:mat(c));m.position.copy(P(x,y,z0+h/2));par.add(m);return m}
+function sph(x,y,z,r,m,par=S){const s=new THREE.Mesh(new THREE.SphereGeometry(r,14,10),m);s.position.copy(P(x,y,z));par.add(s);return s}
+function tube(pts,r,c,o=1,par=S){const cu=new THREE.CatmullRomCurve3(pts.map(p=>P(...p)));par.add(new THREE.Mesh(new THREE.TubeGeometry(cu,64,r,8),mat(c,o)));return cu}
+function ctex(w,h,draw){const c=document.createElement('canvas');c.width=w;c.height=h;const x=c.getContext('2d');draw(x,w,h);const t=new THREE.CanvasTexture(c);t.anisotropy=4;return {t,x,c}}
+function topPlane(x0,y0,x1,y1,z,tex,par=S){const m=new THREE.Mesh(new THREE.PlaneGeometry(x1-x0,y1-y0),new THREE.MeshLambertMaterial({map:tex,transparent:true}));m.rotation.x=-Math.PI/2;m.position.copy(P((x0+x1)/2,(y0+y1)/2,z));par.add(m);return m}
+function frontPlane(x0,z0,x1,z1,y,tex,par=S){const m=new THREE.Mesh(new THREE.PlaneGeometry(x1-x0,z1-z0),new THREE.MeshLambertMaterial({map:tex,transparent:true}));m.position.copy(P((x0+x1)/2,y,(z0+z1)/2));par.add(m);return m}
+
+// ---------- wooden base board 800 x 500, 18 mm, on 30 mm feet ----------
+const Z0=48;
+const boardMat=new THREE.MeshLambertMaterial({color:WOOD,transparent:true,opacity:1});
+bx(0,0,30,800,500,Z0,boardMat);
+[[30,30],[730,30],[30,430],[730,430]].forEach(([x,y])=>bx(x,y,0,x+40,y+40,30,0x8d6e63));
+
+// ---------- house 440 x 325 on a 3 mm laser floor plate ----------
+const HX=20,HY=165,HL=440,HW=325,FZ=Z0+3;
+const h=(x,y)=>[HX+x,HY+y];
+bx(HX,HY,Z0,HX+HL,HY+HW,FZ,MDF);
+function wall(ax,f,a,b,ht,ops){ops=(ops||[]).slice().sort((p,q)=>p[0]-q[0]);let cur=a;const seg=(s,e,z0,z1)=>{if(e-s<.5||z1-z0<.5)return;ax==='x'?bx(s,f,FZ+z0,e,f+3,FZ+z1,MDF):bx(f,s,FZ+z0,f+3,e,FZ+z1,MDF)};
+for(const o of ops){seg(cur,o[0],0,ht);seg(o[0],o[1],0,o[2]);seg(o[0],o[1],o[3],ht);if(o[2]>0){ax==='x'?bx(o[0],f+1,FZ+o[2],o[1],f+2,FZ+o[3],0x9fd3f0,.45):bx(f+1,o[0],FZ+o[2],f+2,o[1],FZ+o[3],0x9fd3f0,.45)}cur=o[1]}seg(cur,b,0,ht)}
+// rooms: kitchen 197x172, bath 197x144, corridor 80 wide, living 151x319
+[[3,3,200,175,0xeadcc4],[3,178,200,322,0xd5e6ee],[203,3,283,322,0xdfcdb2],[286,3,437,322,0xece2d2]].forEach(r=>bx(HX+r[0],HY+r[1],FZ,HX+r[2],HY+r[3],FZ+0.6,r[4],1,S,false));
+wall('x',HY,HX,HX+HL,120,[[HX+225,HX+261,0,80],[HX+50,HX+150,55,95],[HX+320,HX+410,55,95]]);
+wall('x',HY+HW-3,HX,HX+HL,120,[[HX+60,HX+140,55,95],[HX+330,HX+400,55,95]]);
+wall('y',HX,HY+3,HY+HW-3,120,[[HY+45,HY+125,55,95],[HY+200,HY+280,55,95]]);
+wall('y',HX+HL-3,HY+3,HY+HW-3,120,[[HY+122.5,HY+202.5,55,95]]);
+wall('y',HX+200,HY+3,HY+HW-3,117,[[HY+63,HY+98,0,80],[HY+227,HY+262,0,80]]);
+wall('y',HX+283,HY+3,HY+HW-3,117,[[HY+63,HY+98,0,80],[HY+227,HY+262,0,80]]);
+wall('x',HY+175,HX+3,HX+200,117,[]);
+const roof=new THREE.Group();bx(HX-5,HY-5,FZ+120,HX+HL+5,HY+HW+5,FZ+123,MDF,1,roof);roof.visible=false;S.add(roof);
+
+// kitchen: counter + stove, gas cylinder, gas valve servo, MQ-5
+bx(HX+3,HY+130,FZ,HX+20,HY+172,FZ+27,0xd7ccc8);bx(HX+75,HY+130,FZ,HX+140,HY+172,FZ+27,0xd7ccc8);
+bx(HX+20,HY+130,FZ,HX+70,HY+172,FZ+27,0xeeeeee);bx(HX+20,HY+130,FZ+27,HX+70,HY+172,FZ+30,0xdddddd);
+[[12,11],[38,11],[12,31],[38,31]].forEach(([a,b])=>cyl(HX+20+a,HY+130+b,FZ+30,1,6,0x333333));bx(HX+25,HY+129.4,FZ+3,HX+65,HY+130,FZ+20,0x455a64,1,S,false);
+cyl(HX+165,HY+150,FZ,40,11,0x1f5fa8);cyl(HX+165,HY+150,FZ+40,5,3,0x9e9e9e);
+bx(HX+118.5,HY+103.7,FZ,HX+141.5,HY+116.3,FZ+22,0x1e88e5);
+const mkLever=(x,y,z)=>{const g=new THREE.Group();g.position.copy(P(x,y,z));S.add(g);const l=new THREE.Mesh(new THREE.BoxGeometry(35,3,8),mat(0xd84315));l.position.x=15;g.add(l);return g};
+const piv1=mkLever(HX+124,HY+110,FZ+24);
+tube([[HX+165,HY+150,FZ+45],[HX+165,HY+125,FZ+48],[HX+135,HY+112,FZ+27],[HX+100,HY+120,FZ+22],[HX+70,HY+145,FZ+18]],1.6,0x263238);
+bx(HX+38,HY+51,FZ+0.6,HX+62,HY+69,FZ+2,0x1565c0);cyl(HX+50,HY+60,FZ+2,12,9,0xb0b0b0);
+
+// bath: toilet, wall-hung sink, leak sensor in tray, main water valve servo
+bx(HX+150,HY+270,FZ,HX+185,HY+300,FZ+18,0xffffff);bx(HX+155,HY+300,FZ,HX+180,HY+318,FZ+34,0xffffff);
+bx(HX+12,HY+215,FZ+0.6,HX+95,HY+268,FZ+2,0xffffff,.5);bx(HX+35,HY+228,FZ+2,HX+65,HY+252,FZ+10,0xf5f5f5);
+const puddle=new THREE.Mesh(new THREE.CylinderGeometry(1,1,.8,32),mat(0x42a5f5,.75));puddle.position.copy(P(HX+50,HY+240,FZ+2.4));puddle.scale.set(.01,1,.01);S.add(puddle);
+bx(HX+3,HY+225,FZ+12,HX+6,HY+275,FZ+57,0xf0f0f0);bx(HX+3,HY+225,FZ+42,HX+32,HY+275,FZ+45,0xf7f7f7);cyl(HX+17.5,HY+248,FZ+45,.4,10,0x90a4ae);cyl(HX+7.5,HY+264,FZ+45,10,1.8,0xb0bec5);bx(HX+7.5,HY+262.5,FZ+53,HX+15,HY+265.5,FZ+55,0xb0bec5);
+bx(HX+98.5,HY+303.7,FZ,HX+121.5,HY+316.3,FZ+22,0x1e88e5);const piv2=mkLever(HX+104,HY+310,FZ+24);
+tube([[HX+135,HY+316,FZ],[HX+135,HY+316,FZ+22],[HX+90,HY+316,FZ+27],[HX+14,HY+300,FZ+32],[HX+7,HY+275,FZ+38],[HX+7.5,HY+264,FZ+44]],1.8,0x64b5f6);
+
+// corridor: PIR + LEDs; living room
+bx(HX+227,HY+320,FZ+48,HX+259,HY+322,FZ+72,0x2e7d32);const dome=new THREE.Mesh(new THREE.SphereGeometry(11.5,20,12,0,Math.PI*2,0,Math.PI/2),mat(0xf5f5f5));dome.rotation.x=Math.PI/2;dome.position.copy(P(HX+243,HY+320,FZ+60));S.add(dome);
+const ledM=c=>new THREE.MeshLambertMaterial({color:c,emissive:0x000000});
+const cM=ledM(0xfff6c8);sph(HX+204.5,HY+160,FZ+105,3,cM);sph(HX+281.5,HY+160,FZ+105,3,cM);
+const corrLight=new THREE.PointLight(0xfff0b0,0,320);corrLight.position.copy(P(HX+243,HY+160,FZ+100));S.add(corrLight);
+const alarmLight=new THREE.PointLight(0xff2020,0,420);alarmLight.position.copy(P(HX+243,HY+160,FZ+110));S.add(alarmLight);
+const kit=new THREE.PointLight(0xff3020,0,300);kit.position.copy(P(HX+100,HY+100,FZ+90));S.add(kit);
+const bathL=new THREE.PointLight(0x3090ff,0,280);bathL.position.copy(P(HX+80,HY+250,FZ+90));S.add(bathL);
+bx(HX+320,HY+280,FZ,HX+410,HY+315,FZ+14,0x8d6e63);bx(HX+320,HY+310,FZ+14,HX+410,HY+315,FZ+32,0x8d6e63);bx(HX+340,HY+215,FZ,HX+390,HY+245,FZ+12,0xa1887f);
+
+// front yard: lawn, path from the board edge to the front door, 4 lamp posts lighting it; LDR in the back-right corner
+const LAWN=0x9ccc65;bx(20,8,Z0,249,162,Z0+1.5,LAWN,1,S,false);bx(277,8,Z0,460,162,Z0+1.5,LAWN,1,S,false);
+for(let y=12;y<158;y+=22)bx(251,y,Z0,275,y+12,Z0+2,0xa98258,1,S,false);
+[[60,60],[420,110],[110,130]].forEach(([x,y],i)=>{cyl(x,y,Z0+1.5,10,1.4,0x6d4c41);sph(x,y,Z0+20+(i%2)*3,9+(i%2)*3,mat(0x558b2f))});
+const lampM=ledM(0xfff6c8),lampL=[];[[238,45],[238,120],[288,45],[288,120]].forEach(([x,y])=>{bx(x-1.5,y-6,Z0,x+1.5,y+6,Z0+66.5,MDF);bx(x-1.5,y-12,Z0+66,x+1.5,y+12,Z0+80,MDF);sph(x+(x<263?2.6:-2.6),y,Z0+73,2.8,lampM)});
+[[263,45],[263,120]].forEach(p=>{const l=new THREE.PointLight(0xfff4d6,0,260);l.position.copy(P(p[0],p[1],Z0+80));S.add(l);lampL.push(l)});
+cyl(785,485,Z0,3,2.6,0xd35400);
+
+// garden: raised bed with drip line, water tank, fence
+bx(490,320,Z0,690,323,Z0+60,MDF);bx(490,477,Z0,690,480,Z0+60,MDF);bx(490,323,Z0,493,477,Z0+60,MDF);bx(687,323,Z0,690,477,Z0+60,MDF);
+const WET=new THREE.Color(0x5d4037),DRY=new THREE.Color(0xb08d64);const soilM=new THREE.MeshLambertMaterial({color:WET.clone()});bx(493,323,Z0+50,687,477,Z0+55,soilM,1,S,false);
+[[515,345],[555,445],[610,350],[650,445],[520,460],[580,340],[660,360],[600,460]].forEach(([x,y],i)=>{cyl(x,y,Z0+55,16,1.2,0x558b2f);sph(x,y,Z0+76+(i%3)*3,10+(i%3)*3,mat(i%2?0x7cb342:0x689f38))});
+bx(505,455,Z0+40,529,457,Z0+92,0x222222);
+[530,590,650].forEach(x=>bx(x-7,398.5,Z0+50,x+7,401.5,Z0+70,MDF));
+bx(705,330,Z0,790,440,Z0+70,0xd6eaf8,.35,S,true);bx(707,332,Z0,788,438,Z0+50,0x4fa3e0,.55);bx(735,375,Z0,759,395,Z0+25,0x37474f);
+frontPlane(717,Z0+52,777,Z0+66,329.6,ctex(300,70,(x,w,h)=>{x.fillStyle='#1b4f72';x.font='bold 44px Arial';x.textAlign='center';x.textBaseline='middle';x.fillText('WATER',w/2,h/2)}).t);
+const drip=tube([[747,385,Z0+25],[747,385,Z0+82],[710,392,Z0+86],[692,400,Z0+74],[660,400,Z0+68.5],[500,400,Z0+68.5]],2.4,0x81d4fa,.9);
+const FEN=0xf3efe6;
+function fenceX(x0,x1,y){bx(x0,y,Z0,x1,y+3,Z0+6,FEN);bx(x0,y,Z0+18,x1,y+3,Z0+22,FEN);for(let x=x0+2;x+6<=x1-1;x+=10){bx(x,y,Z0,x+6,y+3,Z0+28.5,FEN,1,S,false);const c=new THREE.Mesh(new THREE.ConeGeometry(3.6,5,4),mat(FEN));c.position.copy(P(x+3,y+1.5,Z0+31));c.rotation.y=Math.PI/4;S.add(c)}}
+function fenceY(x,y0,y1){bx(x,y0,Z0,x+3,y1,Z0+6,FEN);bx(x,y0,Z0+18,x+3,y1,Z0+22,FEN);for(let y=y0+2;y+6<=y1-1;y+=10){bx(x,y,Z0,x+3,y+6,Z0+28.5,FEN,1,S,false);const c=new THREE.Mesh(new THREE.ConeGeometry(3.6,5,4),mat(FEN));c.position.copy(P(x+1.5,y+3,Z0+31));c.rotation.y=Math.PI/4;S.add(c)}}
+fenceX(478,700,298);fenceY(474,305,490);
+bx(478,185,Z0,795,292,Z0+1.5,LAWN,1,S,false);[[520,230],[760,250]].forEach(([x,y],i)=>{cyl(x,y,Z0+1.5,14,1.6,0x6d4c41);sph(x,y,Z0+28+i*4,13+i*3,mat(0x689f38))});
+
+// x-ray: wires under the board to the console
+const XR=new THREE.Group();XR.visible=false;S.add(XR);
+const wire=(x,y,k,c)=>tube([[x,y,Z0+2],[x,y,22],[x+(560+k*8-x)*0.5,(y+120)/2,20],[560+k*8,120,20],[560+k*8,120,Z0+2]],1.3,c,1,XR);
+wire(HX+50,HY+60,0,0xe53935);wire(HX+130,HY+110,1,0xfb8c00);wire(HX+50,HY+240,2,0x1e88e5);wire(HX+110,HY+310,3,0x00acc1);wire(HX+243,HY+318,4,0x43a047);wire(238,45,5,0xfdd835);wire(785,485,6,0x8e24aa);wire(517,456,7,0x6d4c41);wire(697,455,8,0x212121);wire(HX+243,HY+160,9,0xfff176);
+
+// ---------- control console 310 x 160 x 45 in the front-right corner ----------
+// local coords: x 0..310 (left to right), y -160 (front) .. 0 (back), z 0..48
+const CX=480,CY=10;const CG=new THREE.Group();CG.position.set(CX,Z0,-(CY+160));S.add(CG);
+bx(0,-160,0,310,0,3,MDF,1,CG);bx(0,-160,3,310,-157,42,MDF,1,CG);bx(0,-3,3,310,0,42,MDF,1,CG);bx(0,-157,3,3,-3,42,MDF,1,CG);bx(307,-157,3,310,-3,42,MDF,1,CG);
+bx(0,-160,42,310,-85,45,MDF,1,CG);bx(0,-10,42,310,0,45,MDF,1,CG);bx(0,-85,42,15,-10,45,MDF,1,CG);bx(295,-85,42,310,-10,45,MDF,1,CG);
+// FARES ATmega32 board (left) and the drivers vero board (right), seen through the window
+bx(22,-80,10,127,-15,12,0x1565c0,1,CG);bx(63,-60,12,87,-36,15,0x111111,1,CG);topPlane(64,-59,86,-37,15.05,ctex(256,256,(x,w,h)=>{x.fillStyle='#ddd';x.font='bold 36px monospace';x.textAlign='center';x.textBaseline='middle';x.fillText('ATmega',w/2,h/2-22);x.fillText('32A',w/2,h/2+24)}).t,CG);
+cyl(108,-32,12,6,8,0xbdbdbd,CG);bx(28,-42,12,40,-32,18,0x9e9e9e,1,CG);bx(95,-72,12,110,-65,15,0x111111,1,CG);
+topPlane(30,-78,120,-71,12.05,ctex(512,48,(x,w,h)=>{x.fillStyle='#e3f2fd';x.font='bold 30px Arial';x.textAlign='center';x.textBaseline='middle';x.fillText('FARESPCB ATmega32 board',w/2,h/2)}).t,CG);
+bx(170,-80,10,280,-15,12,0x2e7d32,1,CG);for(let i=0;i<3;i++)bx(182+i*24,-55,12,192+i*24,-51,26,0x111111,1,CG);cyl(262,-35,12,10,5,0x263238,CG);bx(180,-28,12,230,-20,20,0x1b5e20,1,CG);
+tube([[127,-35,12],[145,-38,20],[170,-35,13]],1,0xff7043,1,CG);tube([[127,-55,12],[145,-58,20],[170,-62,13]],1,0x29b6f6,1,CG);tube([[127,-25,12],[150,-24,18],[178,-24,13]],1,0xab47bc,1,CG);
+bx(8,-92,45,302,-3,48,0xbfe3f5,.25,CG,true);[[12,-88],[298,-88],[12,-7],[298,-7]].forEach(([x,y])=>cyl(x,y,48,1.5,3,0x9e9e9e,CG));
+// front strip: LCD, 5 status LEDs, MODE button, power switch, buzzer
+bx(32,-139,45,108,-111,46,0x111111,1,CG);
+const lcd=ctex(512,128,()=>{});topPlane(36,-136,104,-114,46.06,lcd.t,CG);
+const leds=[0x27ae60,0xe53935,0x1e88e5,0xfbc02d,0xfafafa].map((c,i)=>sph(132+i*20,-114,46,2.6,ledM(c),CG));
+cyl(250,-122,45,4,8,0x9e9e9e,CG);cyl(250,-122,49,1.5,6,0xc62828,CG);bx(281.5,-127.8,45,298.5,-116.2,48,0xc62828,1,CG);
+[[0,0],[5,0],[-5,0],[2.5,4.3],[-2.5,4.3],[2.5,-4.3],[-2.5,-4.3]].forEach(([a,b])=>cyl(172+a,-144+b,45,.3,1.1,0x111111,CG));
+topPlane(0,-160,310,-92,45.05,ctex(1240,272,(x)=>{const k=4,X=v=>v*k,Y=v=>(-92-v)*k;x.fillStyle='#5d4037';x.font='20px Arial';x.textAlign='center';
+['OK','GAS','H2O','PUMP','AWAY'].forEach((t,i)=>x.fillText(t,X(132+i*20),Y(-128)));x.fillText('MODE',X(250),Y(-140));x.fillText('POWER',X(290),Y(-140));x.fillText('BUZZER',X(172),Y(-156));x.fillText('STATUS',X(70),Y(-146));
+x.font='bold 26px Arial';x.fillText('SMART HOME CONTROLLER',X(155),Y(-102))}).t,CG);
+const jack=new THREE.Mesh(new THREE.CylinderGeometry(5.5,5.5,2,20),mat(0x111111));jack.rotation.z=Math.PI/2;jack.position.copy(P(310.5,-125,22));CG.add(jack);bx(309.5,-70,17,311,-52,27,0x111111,1,CG);
+const buz=new THREE.PointLight(0xff2020,0,280);buz.position.copy(P(172,-144,70));CG.add(buz);
+frontPlane(20,Z0-14,240,Z0-2,-0.3,ctex(880,48,(x,w,h)=>{x.fillStyle='#6d4c2e';x.font='bold 30px Arial';x.textAlign='left';x.textBaseline='middle';x.fillText('SMART HOME  80 x 50 cm',6,h/2)}).t);
+
+// ---------- behaviour ----------
+const parts=[];for(let i=0;i<16;i++){const s=sph(0,0,0,2.2,mat(0x1e88e5));s.visible=false;parts.push(s)}
+const DX=[560,620,670];const drops=DX.map(x=>{const s=sph(x,400,Z0+66,1.6,mat(0x1e88e5));s.visible=false;return s});
+const st={night:false,gas:false,leak:false,away:false,soil:42,pumpEnd:0,motionEnd:0,alarmEnd:0,leakT:0};
+let lastLcd='';
+function drawLcd(a,b){const s=a+'|'+b;if(s===lastLcd)return;lastLcd=s;const x=lcd.x;x.fillStyle='#64b5f6';x.fillRect(0,0,512,128);x.fillStyle='#0d2a4a';x.font='bold 46px monospace';x.textAlign='left';x.fillText(a,14,52);x.fillText(b,14,110);lcd.t.needsUpdate=true}
+const L=[['ATmega32 board (under acrylic)',P(CX+75,CY+160-48,Z0+62)],['Drivers board',P(CX+225,CY+160-48,Z0+62)],['LCD + status LEDs',P(CX+120,CY+160-125,Z0+64)],['Front door',P(HX+243,HY,FZ+95)],['Kitchen',P(HX+100,HY+40,FZ+20)],['Gas sensor',P(HX+50,HY+60,FZ+40)],['Gas valve servo',P(HX+130,HY+110,FZ+48)],['Stove',P(HX+45,HY+150,FZ+60)],['Gas cylinder',P(HX+165,HY+150,FZ+75)],['Bathroom',P(HX+100,HY+195,FZ+20)],['Water leak sensor',P(HX+50,HY+235,FZ+30)],['Water valve servo',P(HX+110,HY+310,FZ+48)],['Sink',P(HX+18,HY+250,FZ+78)],['PIR',P(HX+243,HY+318,FZ+92)],['Corridor LEDs',P(HX+243,HY+160,FZ+135)],['Living room',P(HX+360,HY+150,FZ+20)],['Lamp posts + path',P(263,85,Z0+95)],['LDR',P(785,485,Z0+16)],['Raised bed + drip line',P(590,400,Z0+95)],['Soil sensor',P(517,456,Z0+108)],['Water tank + pump',P(747,385,Z0+92)],['Wooden board 80 x 50 cm',P(110,20,Z0+6)]].map(([t,p])=>{const d=document.createElement('div');d.textContent=t;d.style.cssText='position:absolute;font-size:11px;padding:2px 6px;border-radius:6px;background:var(--surface-2);border:0.5px solid var(--border);color:var(--text-primary);transform:translate(-50%,-100%);white-space:nowrap';LB.appendChild(d);return [d,p]});
+const $=id=>document.getElementById(id);
+const tog=(id,on,a,b)=>$(id).textContent=on?b:a;
+$('bRoof').onclick=()=>{roof.visible=!roof.visible;tog('bRoof',roof.visible,'Show roof','Hide roof')};
+$('bLabels').onclick=()=>{const v=LB.style.display==='none';LB.style.display=v?'':'none';tog('bLabels',v,'Show labels','Hide labels')};
+$('bX').onclick=()=>{XR.visible=!XR.visible;boardMat.opacity=XR.visible?.25:1;boardMat.depthWrite=!XR.visible;tog('bX',XR.visible,'X-ray base','Solid base')};
+$('bNight').onclick=()=>{st.night=!st.night;wrap.style.background=st.night?'#1c2230':'var(--bg-neutral)';amb.intensity=st.night?.28:.7;sun.intensity=st.night?.15:.7;lampM.emissive.setHex(st.night?0xfff4d6:0);lampL.forEach(l=>l.intensity=st.night?1.3:0);tog('bNight',st.night,'Night','Day')};
+$('bGas').onclick=()=>{st.gas=!st.gas;tog('bGas',st.gas,'Gas leak','Clear gas')};
+$('bLeak').onclick=()=>{st.leak=!st.leak;tog('bLeak',st.leak,'Water leak','Clear leak')};
+$('bAway').onclick=()=>{st.away=!st.away;tog('bAway',st.away,'Away mode','Home mode')};
+$('bMotion').onclick=()=>{const n=performance.now();if(st.away)st.alarmEnd=n+6000;else st.motionEnd=n+6000};
+$('bIrr').onclick=()=>{st.soil=18;st.pumpEnd=performance.now()+7000};
+function rs(){const w=wrap.clientWidth,hh=wrap.clientHeight;R.setSize(w,hh,false);C.aspect=w/hh;C.updateProjectionMatrix()}new ResizeObserver(rs).observe(wrap);rs();
+const tmp=new THREE.Vector3();let prev=0;
+(function loop(t){requestAnimationFrame(loop);const dt=Math.min(.05,(t-prev)/1000);prev=t;O.update();
+const corr=st.motionEnd>t,alarm=st.alarmEnd>t,pump=st.pumpEnd>t;
+cM.emissive.setHex(corr?0xfff0b0:0);corrLight.intensity=corr?1.4:0;
+$('bMotion').textContent=corr?'Light on: '+Math.ceil((st.motionEnd-t)/100)+' s':alarm?'Intruder!':'Corridor motion';
+alarmLight.intensity=alarm?(Math.sin(t/90)>0?1.6:0):0;
+piv1.rotation.y+=((st.gas?-Math.PI/2:0)-piv1.rotation.y)*.1;piv2.rotation.y+=((st.leak?-Math.PI/2:0)-piv2.rotation.y)*.1;
+kit.intensity=st.gas?.8+.6*Math.sin(t/150):0;bathL.intensity=st.leak?.6+.4*Math.sin(t/170):0;
+st.leakT=st.leak?Math.min(1,st.leakT+dt/3):Math.max(0,st.leakT-dt);const pr=.01+32*st.leakT;puddle.scale.set(pr,1,pr);
+const any=st.gas||st.leak||alarm;buz.intensity=any?(Math.sin(t/120)>0?1.2:0):0;
+if(pump){st.soil=Math.min(55,st.soil+dt*6);parts.forEach((s,i)=>{s.visible=true;s.position.copy(drip.getPointAt(((t*.00035)+i/parts.length)%1))});drops.forEach((d,i)=>{d.visible=true;const k=((t/600)+i*.33)%1;d.position.copy(P(DX[i],400,Z0+66-k*10))})}else{parts.forEach(s=>s.visible=false);drops.forEach(d=>d.visible=false)}
+$('bIrr').textContent=pump?'Pump on: '+Math.round(st.soil)+'%':'Dry soil, irrigate';
+soilM.color.copy(DRY).lerp(WET,Math.min(1,Math.max(0,(st.soil-18)/30)));
+[!any,st.gas,st.leak,pump,st.away].forEach((on,i)=>leds[i].material.emissive.setHex(on?leds[i].material.color.getHex():0));
+let a,b;if(st.gas){a='GAS LEAK!';b='GAS VALVE OFF'}else if(st.leak){a='WATER LEAK!';b='MAIN VALVE OFF'}else if(alarm){a='INTRUDER!';b='AWAY MODE'}else{a=pump?'PUMP ON':'GAS:OK H2O:OK';b='SOIL:'+Math.round(st.soil)+'% '+(st.night?'NGT':'DAY')+(st.away?' AWY':' HOM')}
+drawLcd(a,b);
+R.render(S,C);const w=wrap.clientWidth,hh=wrap.clientHeight;
+L.forEach(([d,p])=>{tmp.copy(p).project(C);d.style.display=tmp.z>1?'none':'';d.style.left=((tmp.x+1)/2*w)+'px';d.style.top=((1-tmp.y)/2*hh)+'px'})})(0);
+</script>
+</body>
+</html>
